@@ -1,3 +1,29 @@
+## macOS hardware volume (this fork)
+
+This fork adds `-V` on macOS: LMS volume changes set the output device's own
+hardware volume through CoreAudio, instead of squeezelite applying digital gain.
+Audio leaves squeezelite at full level and the DAC does the attenuation.
+
+It works with any CoreAudio output device that exposes a settable volume control
+(most USB DACs do) and only touches the device selected with `-o`; the system
+default output is not changed. If the device has no volume control, squeezelite
+logs a warning and falls back to software volume.
+
+Build against Homebrew libraries and run:
+
+```
+brew install portaudio flac mad mpg123 libvorbis faad2 opusfile libsoxr openssl@3
+make -f Makefile.brew
+./squeezelite -l                      # list output devices
+./squeezelite -o "<device name>" -n "<player name>" -s <lms-host> -m <mac> -V
+```
+
+macOS may hide the network card's MAC address from programs (reporting
+`02:00:00:00:00:00`), so pass the real one with `-m` for a stable player ID.
+Find it with `networksetup -listallhardwareports`.
+
+---
+
 Squeezelite v2.0.x, Copyright 2012-2015 Adrian Smith, 2015-2026 Ralph Irving.<br>
 <br>
 See the squeezelite manpage for usage details.<br>

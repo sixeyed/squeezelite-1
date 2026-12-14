@@ -249,6 +249,17 @@ control within \fBsqueezelite\fR. This option is mutually exclusive with the
 no ALSA controls are adjusted while running \fBsqueezelite\fR and software
 volume control is used instead. Only applicable when using ALSA output.
 .TP
+.B \-V
+On macOS (PortAudio output), takes no argument: use the output device's
+hardware volume control through CoreAudio, so volume changes from the server
+adjust the device itself and audio is sent at full level. The device selected
+with \fB\-o\fR is matched by name each time the volume changes, so the setting
+follows a USB DAC that is reconnected; with the default device the current
+system default output is used. Server volume is applied in dB and clamped to the
+device's range; volume 0 mutes the device. The system default output device is
+not changed. If the device has no settable volume control, software volume
+adjustment is used and a warning is logged.
+.TP
 .B \-X
 Use linear volume adjustments instead of in terms of dB (only for
 hardware volume control).
