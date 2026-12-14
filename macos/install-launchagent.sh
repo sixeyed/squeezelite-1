@@ -17,7 +17,13 @@ THROTTLE=600
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 DOMAIN="gui/$(id -u)"
 
-launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+# bootout returns before the job is gone, and bootstrapping too soon fails with error 5
+if launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null; then
+	for _ in $(seq 1 30); do
+		launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1 || break
+		sleep 1
+	done
+fi
 
 if [[ "${1:-}" == "--uninstall" ]]; then
 	rm -f "$PLIST" "$BIN_DIR/squeezelite" "$BIN_DIR/squeezelite-launch.sh" "$HOME/Library/Logs/.squeezelite-waiting"
