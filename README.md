@@ -15,13 +15,13 @@ Build against Homebrew libraries and run:
 brew install portaudio flac mad mpg123 libvorbis faad2 opusfile libsoxr openssl@3 ffmpeg
 make -f Makefile.brew
 ./squeezelite -l                      # list output devices
-./squeezelite -o "<device name>" -n "<player name>" -s <lms-host> -m <mac> -V
+./squeezelite -o "<device name>" -n "<player name>" -s <lms-host> -m <mac> -V -a :0
 ```
 
 To run it all the time, install it as a LaunchAgent with the same arguments:
 
 ```
-macos/install-launchagent.sh -o "<device name>" -n "<player name>" -s <lms-host> -m <mac> -V
+macos/install-launchagent.sh -o "<device name>" -n "<player name>" -s <lms-host> -m <mac> -V -a :0
 macos/install-launchagent.sh --uninstall
 ```
 
@@ -31,6 +31,12 @@ exits. It starts through `macos/squeezelite-launch.sh`, which checks the `-o` de
 present first: if it isn't, it logs that once and exits, and launchd tries again every
 10 minutes. If the device is unplugged while running, squeezelite waits for it to return
 and re-applies the LMS volume when it does. Logs go to `~/Library/Logs/squeezelite.log`.
+
+`-a :0` stops macOS resampling: by default squeezelite opens the device in CoreAudio
+"PlayNice" mode, which leaves the DAC at its current sample rate and converts
+everything to it (a 96 kHz track played at 44.1 kHz). With `:0` the device is
+switched to each track's sample rate. The first value is the latency in ms; empty
+means the default.
 
 macOS may hide the network card's MAC address from programs (reporting
 `02:00:00:00:00:00`), so pass the real one with `-m` for a stable player ID.
