@@ -1,9 +1,9 @@
 # macOS build against Homebrew libraries (Apple Silicon or Intel)
-#   brew install portaudio flac mad mpg123 libvorbis faad2 opusfile libsoxr openssl@3
+#   brew install portaudio flac mad mpg123 libvorbis faad2 opusfile libsoxr openssl@3 ffmpeg
 #   make -f Makefile.brew
 BREW ?= $(shell brew --prefix)
 
-OPTS = -DPORTAUDIO -DLINKALL -DRESAMPLE -DDSD -DOPUS -DUSE_SSL -DNO_SSLSYM -DVISEXPORT
+OPTS = -DPORTAUDIO -DLINKALL -DRESAMPLE -DDSD -DOPUS -DFFMPEG -DUSE_SSL -DNO_SSLSYM -DVISEXPORT
 
 CFLAGS  = -Wall -O2 -I$(BREW)/include -I$(BREW)/include/opus -I$(BREW)/opt/openssl@3/include $(OPTS)
 LDFLAGS = -L$(BREW)/lib -L$(BREW)/opt/openssl@3/lib

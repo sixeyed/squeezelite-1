@@ -12,7 +12,7 @@ logs a warning and falls back to software volume.
 Build against Homebrew libraries and run:
 
 ```
-brew install portaudio flac mad mpg123 libvorbis faad2 opusfile libsoxr openssl@3
+brew install portaudio flac mad mpg123 libvorbis faad2 opusfile libsoxr openssl@3 ffmpeg
 make -f Makefile.brew
 ./squeezelite -l                      # list output devices
 ./squeezelite -o "<device name>" -n "<player name>" -s <lms-host> -m <mac> -V
