@@ -5,22 +5,22 @@
 #   macos/install-launchagent.sh -o "<device>" -n "<player name>" -s <lms-host> -m <mac> -V
 #
 # All arguments are passed to squeezelite. Run again to update; use --uninstall to remove.
-# If the output device is missing at startup squeezelite exits, and launchd retries every
-# THROTTLE seconds until the device is present.
+# The service starts through squeezelite-launch.sh: if the output device is missing it logs
+# that once and exits, and launchd tries again every THROTTLE seconds until it is present.
 set -euo pipefail
 
 LABEL=com.github.squeezelite
 BIN_DIR="$HOME/.local/bin"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG="$HOME/Library/Logs/squeezelite.log"
-THROTTLE=30
+THROTTLE=600
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 DOMAIN="gui/$(id -u)"
 
 launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
 
 if [[ "${1:-}" == "--uninstall" ]]; then
-	rm -f "$PLIST" "$BIN_DIR/squeezelite"
+	rm -f "$PLIST" "$BIN_DIR/squeezelite" "$BIN_DIR/squeezelite-launch.sh" "$HOME/Library/Logs/.squeezelite-waiting"
 	echo "removed $LABEL"
 	exit 0
 fi
@@ -31,9 +31,11 @@ fi
 # copy the binary so rebuilding in the repo doesn't affect the running service
 mkdir -p "$BIN_DIR" "$(dirname "$PLIST")" "$(dirname "$LOG")"
 cp "$REPO/squeezelite" "$BIN_DIR/squeezelite"
+cp "$REPO/macos/squeezelite-launch.sh" "$BIN_DIR/squeezelite-launch.sh"
+rm -f "$HOME/Library/Logs/.squeezelite-waiting"
 
 xml() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<<"$1"; }
-args="		<string>$BIN_DIR/squeezelite</string>"
+args="		<string>$BIN_DIR/squeezelite-launch.sh</string>"
 for a in "$@"; do args+=$'\n'"		<string>$(xml "$a")</string>"; done
 
 cat > "$PLIST" <<PLIST

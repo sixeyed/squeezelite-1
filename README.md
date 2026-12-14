@@ -27,8 +27,9 @@ macos/install-launchagent.sh --uninstall
 
 The binary is copied to `~/.local/bin`, so rebuilding doesn't affect the service
 (run the script again to update it). It starts at login and launchd restarts it if it
-exits. If the device isn't connected at startup, squeezelite exits and launchd retries
-every 30 seconds; if it is unplugged while running, squeezelite waits for it to return
+exits. It starts through `macos/squeezelite-launch.sh`, which checks the `-o` device is
+present first: if it isn't, it logs that once and exits, and launchd tries again every
+10 minutes. If the device is unplugged while running, squeezelite waits for it to return
 and re-applies the LMS volume when it does. Logs go to `~/Library/Logs/squeezelite.log`.
 
 macOS may hide the network card's MAC address from programs (reporting
