@@ -18,6 +18,19 @@ make -f Makefile.brew
 ./squeezelite -o "<device name>" -n "<player name>" -s <lms-host> -m <mac> -V
 ```
 
+To run it all the time, install it as a LaunchAgent with the same arguments:
+
+```
+macos/install-launchagent.sh -o "<device name>" -n "<player name>" -s <lms-host> -m <mac> -V
+macos/install-launchagent.sh --uninstall
+```
+
+The binary is copied to `~/.local/bin`, so rebuilding doesn't affect the service
+(run the script again to update it). It starts at login and launchd restarts it if it
+exits. If the device isn't connected at startup, squeezelite exits and launchd retries
+every 30 seconds; if it is unplugged while running, squeezelite waits for it to return
+and re-applies the LMS volume when it does. Logs go to `~/Library/Logs/squeezelite.log`.
+
 macOS may hide the network card's MAC address from programs (reporting
 `02:00:00:00:00:00`), so pass the real one with `-m` for a stable player ID.
 Find it with `networksetup -listallhardwareports`.

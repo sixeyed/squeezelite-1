@@ -116,6 +116,11 @@ void list_devices(void) {
 // volume still follows the DAC if it is unplugged and reconnected.
 static bool hw_volume = false;
 static char hw_device_name[256] = "";
+// last gain requested by the server, re-applied when the device is (re)opened
+static bool hw_gain_set = false;
+static unsigned hw_gainL, hw_gainR;
+
+typedef enum { CA_VOL_OK, CA_VOL_NO_DEVICE, CA_VOL_NO_CONTROL } ca_vol_result;
 
 static AudioDeviceID ca_find_device(const char *name) {
 	AudioObjectPropertyAddress addr = { kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
@@ -190,36 +195,40 @@ static void ca_set_element(AudioDeviceID dev, UInt32 element, unsigned gain) {
 	}
 }
 
-// returns false if the device has no usable hardware volume control
-static bool ca_set_volume(unsigned left, unsigned right) {
+static ca_vol_result ca_set_volume(unsigned left, unsigned right) {
 	AudioDeviceID dev = ca_find_device(hw_device_name);
 
 	if (dev == kAudioObjectUnknown) {
-		LOG_WARN("hardware volume: CoreAudio device '%s' not found", hw_device_name);
-		return false;
+		LOG_INFO("hardware volume: CoreAudio device '%s' not present, volume will be applied when it reconnects", hw_device_name);
+		return CA_VOL_NO_DEVICE;
 	}
 
 	if (ca_settable(dev, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyElementMain)) {
 		LOG_DEBUG("hardware volume: setting main gain %u", left > right ? left : right);
 		ca_set_element(dev, kAudioObjectPropertyElementMain, left > right ? left : right);
-		return true;
+		return CA_VOL_OK;
 	}
 	if (ca_settable(dev, kAudioDevicePropertyVolumeScalar, 1) && ca_settable(dev, kAudioDevicePropertyVolumeScalar, 2)) {
 		LOG_DEBUG("hardware volume: setting channel gain left: %u right: %u", left, right);
 		ca_set_element(dev, 1, left);
 		ca_set_element(dev, 2, right);
-		return true;
+		return CA_VOL_OK;
 	}
 
-	LOG_WARN("hardware volume: device '%s' has no settable volume control", hw_device_name);
-	return false;
+	LOG_WARN("hardware volume: device '%s' has no settable volume control, using software volume", hw_device_name);
+	return CA_VOL_NO_CONTROL;
 }
 #endif
 
 void set_volume(unsigned left, unsigned right) {
 #if COREAUDIO_HW_VOLUME
-	if (hw_volume && ca_set_volume(left, right)) {
+	// a missing device is not a reason to fall back to software gain: that would
+	// double up the attenuation once the device returns and the stored gain is re-applied
+	if (hw_volume && ca_set_volume(left, right) != CA_VOL_NO_CONTROL) {
 		LOCK;
+		hw_gainL = left;
+		hw_gainR = right;
+		hw_gain_set = true;
 		output.gainL = FIXED_ONE;
 		output.gainR = FIXED_ONE;
 		UNLOCK;
@@ -535,6 +544,13 @@ void _pa_open(void) {
 
 #endif
 		pa.rate = output.current_sample_rate;
+
+#if COREAUDIO_HW_VOLUME
+		// re-apply the server volume: the device may have been reconnected or reset its volume
+		if (hw_volume && hw_gain_set) {
+			ca_set_volume(hw_gainL, hw_gainR);
+		}
+#endif
 
 #ifndef PA18API
 		if ((err = Pa_SetStreamFinishedCallback(pa.stream, pa_stream_finished)) != paNoError) {
