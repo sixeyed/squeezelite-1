@@ -135,6 +135,9 @@ static void usage(const char *argv0) {
 #if VISEXPORT
 		   "  -v \t\t\tVisualizer support\n"
 #endif
+#if PORTAUDIO && OSX
+		   "  -V \t\t\tUse the output device's hardware (CoreAudio) volume control for volume adjustment\n"
+#endif
 # if ALSA
 		   "  -O <mixer device>\tSpecify mixer device, defaults to 'output device'\n"
 		   "  -L \t\t\tList volume controls for output device\n"
@@ -335,6 +338,9 @@ int main(int argc, char **argv) {
 #if VISEXPORT
 	bool visexport = false;
 #endif
+#if PORTAUDIO
+	bool pa_hw_volume = false;
+#endif
 #if IR
 	char *lircrc = NULL;
 #endif
@@ -376,6 +382,9 @@ int main(int argc, char **argv) {
 		} else if (strstr("kKltz?W"
 #if ALSA
 						  "LX"
+#endif
+#if PORTAUDIO && OSX
+						  "V"
 #endif
 #if RESAMPLE
 						  "uR"
@@ -613,6 +622,11 @@ int main(int argc, char **argv) {
 			output_mixer = optarg;
 			break;
 #endif
+#if PORTAUDIO && OSX
+		case 'V':
+			pa_hw_volume = true;
+			break;
+#endif
 #if IR
 		case 'i':
 			if (optind < argc && argv[optind] && argv[optind][0] != '-') {
@@ -795,7 +809,7 @@ int main(int argc, char **argv) {
 						 output_mixer_unmute, linear_volume);
 #endif
 #if PORTAUDIO
-		output_init_pa(log_output, output_device, output_buf_size, output_params, rates, rate_delay, idle);
+		output_init_pa(log_output, output_device, output_buf_size, output_params, rates, rate_delay, idle, pa_hw_volume);
 #endif
 #if PULSEAUDIO
 		output_init_pulse(log_output, output_device, output_buf_size, output_params, rates, rate_delay, idle);

@@ -36,6 +36,9 @@
 
 #if OSX && !defined(OSXPPC)
 #include <pa_mac_core.h>
+#include <CoreAudio/CoreAudio.h>
+#include <math.h>
+#define COREAUDIO_HW_VOLUME 1
 #endif
 
 #if PA18API
@@ -107,7 +110,122 @@ void list_devices(void) {
 	}
 }
 
+#if COREAUDIO_HW_VOLUME
+// Hardware volume control via CoreAudio, used with -V on macOS.
+// The CoreAudio device is looked up by name on every change so that the
+// volume still follows the DAC if it is unplugged and reconnected.
+static bool hw_volume = false;
+static char hw_device_name[256] = "";
+
+static AudioDeviceID ca_find_device(const char *name) {
+	AudioObjectPropertyAddress addr = { kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+	AudioDeviceID ids[128], found = kAudioObjectUnknown;
+	UInt32 size = sizeof(ids);
+	int i, n;
+
+	if (!name[0]) {
+		AudioObjectPropertyAddress def = { kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+		size = sizeof(found);
+		AudioObjectGetPropertyData(kAudioObjectSystemObject, &def, 0, NULL, &size, &found);
+		return found;
+	}
+
+	if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, 0, NULL, &size, ids) != noErr) {
+		return kAudioObjectUnknown;
+	}
+	n = size / sizeof(AudioDeviceID);
+
+	for (i = 0; i < n && found == kAudioObjectUnknown; ++i) {
+		AudioObjectPropertyAddress naddr = { kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+		CFStringRef cfname = NULL;
+		UInt32 nsize = sizeof(cfname);
+		char buf[256];
+		if (AudioObjectGetPropertyData(ids[i], &naddr, 0, NULL, &nsize, &cfname) == noErr && cfname) {
+			if (CFStringGetCString(cfname, buf, sizeof(buf), kCFStringEncodingUTF8) && !strcmp(buf, name)) {
+				found = ids[i];
+			}
+			CFRelease(cfname);
+		}
+	}
+	return found;
+}
+
+static bool ca_settable(AudioDeviceID dev, AudioObjectPropertySelector sel, UInt32 element) {
+	AudioObjectPropertyAddress addr = { sel, kAudioDevicePropertyScopeOutput, element };
+	Boolean settable = false;
+	return AudioObjectHasProperty(dev, &addr) && AudioObjectIsPropertySettable(dev, &addr, &settable) == noErr && settable;
+}
+
+static void ca_set_float(AudioDeviceID dev, AudioObjectPropertySelector sel, UInt32 element, Float32 value) {
+	AudioObjectPropertyAddress addr = { sel, kAudioDevicePropertyScopeOutput, element };
+	OSStatus err = AudioObjectSetPropertyData(dev, &addr, 0, NULL, sizeof(value), &value);
+	if (err != noErr) {
+		LOG_WARN("error setting CoreAudio property on element %u: %d", element, (int)err);
+	}
+}
+
+static void ca_set_mute(AudioDeviceID dev, UInt32 element, bool mute) {
+	if (ca_settable(dev, kAudioDevicePropertyMute, element)) {
+		AudioObjectPropertyAddress addr = { kAudioDevicePropertyMute, kAudioDevicePropertyScopeOutput, element };
+		UInt32 value = mute ? 1 : 0;
+		AudioObjectSetPropertyData(dev, &addr, 0, NULL, sizeof(value), &value);
+	}
+}
+
+// set one element (0 = main, 1/2 = left/right) from a 16.16 fixed point gain
+static void ca_set_element(AudioDeviceID dev, UInt32 element, unsigned gain) {
+	if (gain == 0) {
+		ca_set_float(dev, kAudioDevicePropertyVolumeScalar, element, 0.0F);
+		ca_set_mute(dev, element, true);
+	} else {
+		// LMS sends a dB curve (~ -72..0 dB): set dB directly, CoreAudio clamps to the device range
+		Float32 dB = 20 * log10(gain / 65536.0F);
+		if (dB > 0) dB = 0;
+		ca_set_mute(dev, element, false);
+		if (ca_settable(dev, kAudioDevicePropertyVolumeDecibels, element)) {
+			ca_set_float(dev, kAudioDevicePropertyVolumeDecibels, element, dB);
+		} else {
+			ca_set_float(dev, kAudioDevicePropertyVolumeScalar, element, gain >= FIXED_ONE ? 1.0F : gain / (Float32)FIXED_ONE);
+		}
+	}
+}
+
+// returns false if the device has no usable hardware volume control
+static bool ca_set_volume(unsigned left, unsigned right) {
+	AudioDeviceID dev = ca_find_device(hw_device_name);
+
+	if (dev == kAudioObjectUnknown) {
+		LOG_WARN("hardware volume: CoreAudio device '%s' not found", hw_device_name);
+		return false;
+	}
+
+	if (ca_settable(dev, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyElementMain)) {
+		LOG_DEBUG("hardware volume: setting main gain %u", left > right ? left : right);
+		ca_set_element(dev, kAudioObjectPropertyElementMain, left > right ? left : right);
+		return true;
+	}
+	if (ca_settable(dev, kAudioDevicePropertyVolumeScalar, 1) && ca_settable(dev, kAudioDevicePropertyVolumeScalar, 2)) {
+		LOG_DEBUG("hardware volume: setting channel gain left: %u right: %u", left, right);
+		ca_set_element(dev, 1, left);
+		ca_set_element(dev, 2, right);
+		return true;
+	}
+
+	LOG_WARN("hardware volume: device '%s' has no settable volume control", hw_device_name);
+	return false;
+}
+#endif
+
 void set_volume(unsigned left, unsigned right) {
+#if COREAUDIO_HW_VOLUME
+	if (hw_volume && ca_set_volume(left, right)) {
+		LOCK;
+		output.gainL = FIXED_ONE;
+		output.gainR = FIXED_ONE;
+		UNLOCK;
+		return;
+	}
+#endif
 	LOG_DEBUG("setting internal gain left: %u right: %u", left, right);
 	LOCK;
 	output.gainL = left;
@@ -553,7 +671,7 @@ static int pa_callback(void *pa_input, void *pa_output, unsigned long pa_frames_
 }
 
 void output_init_pa(log_level level, const char *device, unsigned output_buf_size, char *params, unsigned rates[], unsigned rate_delay,
-					unsigned idle) {
+					unsigned idle, bool hw_vol) {
 	PaError err;
 #ifndef PA18API
 	unsigned latency = 0;
@@ -607,6 +725,22 @@ void output_init_pa(log_level level, const char *device, unsigned output_buf_siz
 	}
 
 	output_init_common(level, device, output_buf_size, rates, idle);
+
+#if COREAUDIO_HW_VOLUME
+	if (hw_vol) {
+		int id = pa_device_id(device);
+		hw_volume = true;
+		// "default" follows the system default output; otherwise match the CoreAudio device by name
+		if (id >= 0 && strncmp(device, "default", 7)) {
+			strncpy(hw_device_name, Pa_GetDeviceInfo(id)->name, sizeof(hw_device_name) - 1);
+		}
+		LOG_INFO("using hardware volume control on: %s", hw_device_name[0] ? hw_device_name : "default output device");
+	}
+#else
+	if (hw_vol) {
+		LOG_WARN("hardware volume control not supported on this platform, using software volume");
+	}
+#endif
 
 	LOCK;
 
